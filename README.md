@@ -32,6 +32,7 @@ Set `upload_sarif: 'true'` to upload the same HIGH and CRITICAL findings to GitH
 
 ```yaml
 permissions:
+  actions: read # required for SARIF uploads in private repositories
   contents: read
   pull-requests: write
   security-events: write
@@ -48,4 +49,4 @@ Code scanning must be available and enabled for the calling repository. GitHub p
 
 The SARIF upload is attempted after both clean scans and scans that find vulnerabilities. A scan that finds vulnerabilities still fails the action. A PR scan is associated with the PR merge ref; a separate scan on the default branch is needed for a default-branch baseline.
 
-For a default-branch scan, trigger the action on a push to that branch and grant `contents: read` and `security-events: write`. The `pull-requests: write` permission is only needed when posting PR comments.
+For a default-branch scan, trigger the action on a push to that branch and grant `contents: read` and `security-events: write`. Private repositories also need `actions: read` for SARIF uploads. The `pull-requests: write` permission is only needed when posting PR comments.
