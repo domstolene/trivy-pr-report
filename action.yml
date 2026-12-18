@@ -9,6 +9,11 @@ inputs:
     description: 'A comma separated list of folders to ignore'
     required: false
 
+  upload_sarif:
+    description: 'Upload scan results to GitHub code scanning'
+    required: false
+    default: 'false'
+
 runs:
   using: 'composite'
   steps:
@@ -21,6 +26,12 @@ runs:
       run: |
         echo "Git ref: $GITHUB_REF"
 
+    - name: Prepare SARIF report directory
+      if: inputs.upload_sarif == 'true'
+      id: sarif_dir
+      shell: bash
+      run: echo "path=$(mktemp -d "${RUNNER_TEMP}/trivy-pr-report.XXXXXX")" >> "$GITHUB_OUTPUT"
+
     - name: Run Trivy for PR report
       uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # SHA-ref for v0.36.0
       id: scan
@@ -32,7 +43,7 @@ runs:
         format: 'json'
         ignore-unfixed: true
         severity: 'CRITICAL,HIGH'
-        output: 'trivy.json'
+        output: ${{ inputs.upload_sarif == 'true' && format('{0}/trivy.json', steps.sarif_dir.outputs.path) || 'trivy.json' }}
         exit-code: 1
         skip-dirs: ${{ inputs.skip_dirs }}
         scanners: 'vuln'
@@ -41,10 +52,11 @@ runs:
       if: failure() && steps.scan.outcome == 'failure'
       env:
         GITHUB_TOKEN: ${{ inputs.github_token }}
+        TRIVY_REPORT: ${{ inputs.upload_sarif == 'true' && format('{0}/trivy.json', steps.sarif_dir.outputs.path) || 'trivy.json' }}
       shell: bash
       run: |
         echo '### Trivy fs scan - Vulnerabilities detected\nThe following vulnerabilities of HIGH or CRITICAL severity has been detected in the code. Please resolve these before merging the pull request.\n\n' > result.md
-        cat trivy.json | jq '[ .Results[] | .Vulnerabilities[]? | { "id": .VulnerabilityID, "title": .Title, "url": .PrimaryURL, "description": .Description } ] | unique' \
+        jq '[ .Results[] | .Vulnerabilities[]? | { "id": .VulnerabilityID, "title": .Title, "url": .PrimaryURL, "description": .Description } ] | unique' "$TRIVY_REPORT" \
           | jq -r '.[] | "\n#### \(.id) - \(.title)\n\(.url)\n\(.description)"' >> result.md
         cat result.md | jq -Rs '{ body: . }' > result.json
         curl -X POST -H "Accept: application/vnd.github+json" \
@@ -65,3 +77,19 @@ runs:
           -H "Authorization: Bearer $GITHUB_TOKEN" \
           ${{ github.event.pull_request.comments_url }} \
           -d @result.json
+
+    - name: Convert report to SARIF
+      id: sarif
+      if: ${{ !cancelled() && inputs.upload_sarif == 'true' && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
+      shell: bash
+      env:
+        REPORT_DIR: ${{ steps.sarif_dir.outputs.path }}
+      run: |
+        jq -e 'type == "object" and .SchemaVersion == 2 and (.ArtifactType | type == "string" and length > 0) and (.Results == null or (.Results | type == "array"))' "$REPORT_DIR/trivy.json" > /dev/null
+        trivy convert --format sarif --exit-code 0 --output "$REPORT_DIR/trivy.sarif" "$REPORT_DIR/trivy.json"
+
+    - name: Upload SARIF to GitHub code scanning
+      if: ${{ !cancelled() && inputs.upload_sarif == 'true' && steps.sarif.outcome == 'success' }}
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: ${{ steps.sarif_dir.outputs.path }}/trivy.sarif
