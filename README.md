@@ -6,6 +6,8 @@ Fail the build if security vulnerabilities of HIGH or CRITICAL severity is disco
 
 Input parameters are intentionally limited. Use Trivy configuration files along with `.trivyignore` for controlling Trivy operation.
 
+The action can also run outside pull requests, for example on a push or a schedule. It skips PR comments when the event has no pull request; the scan still fails if vulnerabilities are found. The `github_token` input remains required.
+
 ## Usage
 
 ```yaml
@@ -45,3 +47,5 @@ steps:
 Code scanning must be available and enabled for the calling repository. GitHub permits code scanning uploads from `pull_request` workflows even when the token lacks `security-events: write`, but fork PRs have a read-only token and may not be able to post the PR comment. The upload uses the workflow's built-in `github.token`, not the `github_token` input used for comments.
 
 The SARIF upload is attempted after both clean scans and scans that find vulnerabilities. A scan that finds vulnerabilities still fails the action. A PR scan is associated with the PR merge ref; a separate scan on the default branch is needed for a default-branch baseline.
+
+For a default-branch scan, trigger the action on a push to that branch and grant `contents: read` and `security-events: write`. The `pull-requests: write` permission is only needed when posting PR comments.
