@@ -23,3 +23,25 @@ steps:
   with:
     github_token: ${{ github.token }}
 ```
+
+## Code Scanning
+
+Set `upload_sarif: 'true'` to upload the same HIGH and CRITICAL findings to GitHub code scanning. The upload targets the repository running the workflow, not the repository containing this action.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+steps:
+- name: Trivy Scan and Report to PR
+  uses: domstolene/trivy-pr-report@v1
+  with:
+    github_token: ${{ github.token }}
+    upload_sarif: 'true'
+```
+
+Code scanning must be available and enabled for the calling repository. GitHub permits code scanning uploads from `pull_request` workflows even when the token lacks `security-events: write`, but fork PRs have a read-only token and may not be able to post the PR comment. The upload uses the workflow's built-in `github.token`, not the `github_token` input used for comments.
+
+The SARIF upload is attempted after both clean scans and scans that find vulnerabilities. A scan that finds vulnerabilities still fails the action. A PR scan is associated with the PR merge ref; a separate scan on the default branch is needed for a default-branch baseline.
